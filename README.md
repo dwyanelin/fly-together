@@ -179,8 +179,12 @@ pnpm setup:richmenu  # 建立/重建 LINE 圖文選單（一次性）
 | `.github/workflows/ci.yml` | PR 至 `main`、push 至 `main` | 執行 `pnpm typecheck`、`pnpm test:coverage`、`pnpm build` |
 | `.github/workflows/pages.yml` | 變更 `docs/**` 並合入 `main`（或手動觸發） | 自動部署前端設定頁至 GitHub Pages |
 | `.github/workflows/richmenu.yml` | 變更 `assets/richmenu.png` 或 `scripts/setup-richmenu.ts` 並合入 `main`（或手動觸發） | 自動執行 `pnpm setup:richmenu` 更新 LINE 圖文選單（使用現有 `LINE_CHANNEL_ACCESS_TOKEN` Secret；若需自訂連結可另設 Repository Variable `FORM_URL`） |
+| `.github/workflows/apps-script.yml` | 變更 `apps-script/**` 並合入 `main`（或手動觸發） | 透過 `clasp` 推送 `apps-script/` 並更新既有 Web App Deployment（維持原 `/exec` 網址，不影響 Script Properties 與排程觸發器） |
 
-> `apps-script/` 維持於 [script.google.com](https://script.google.com) 手動更新部署，以避免個人 Google 帳號 OAuth token 過期維護成本。
+**Apps Script CD 所需 GitHub Secrets**（一次性設定）：
+- `CLASP_CREDENTIALS`：本機執行 `npx @google/clasp@3.4.1 login` 後產生的 `~/.clasprc.json` 完整內容（若日後 token 失效，重新執行一次並更新此 Secret 即可）
+- `GAS_SCRIPT_ID`：Apps Script 編輯器 → 專案設定 → 指令碼 ID
+- `GAS_DEPLOYMENT_ID`：現有 Web App 部署 ID（即 `/macros/s/<DEPLOYMENT_ID>/exec` 中間段）
 
 ## 架構
 
@@ -197,6 +201,7 @@ src/
     ├── airports.ts           # IATA 代碼 → 顯示名稱對照
     └── tfs-gen.ts            # Google Flights URL 編碼（⚠️ 逆向工程）
 apps-script/
+├── appsscript.json           # Apps Script 專案設定（時區、V8、Web App 權限）
 ├── Code.gs                   # Apps Script 後端：表單頁 / 寫入 Sheet / routes JSON API / 排程觸發 GitHub Actions
 └── form.html                 # LINE 內開啟的設定表單
 scripts/
