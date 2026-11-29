@@ -2,4 +2,7 @@ node_modules/
 .env
 dist/
 coverage/
+.clasp.json
+.clasprc.json
+
 
