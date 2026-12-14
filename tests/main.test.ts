@@ -101,15 +101,44 @@ describe('main', () => {
     );
   });
 
-  it('logs error and finishes gracefully when LINE notification fails', async () => {
+  it('logs error and throws when LINE notification fails so CI surfaces the failure', async () => {
     mockedLoadConfig.mockResolvedValueOnce(baseConfig);
     mockedFetchMatchingFlights.mockResolvedValueOnce([
       { price: 11000, link: 'https://flights.example/1', airline: 'China Airlines', outboundTime: '2026-10-24 08:30' }
     ]);
     mockedSendFlexMessage.mockRejectedValueOnce(new Error('LINE 500'));
 
-    await expect(main()).resolves.toBeUndefined();
-    expect(console.error).toHaveBeenCalledWith('LINE notification failed:', expect.any(Error));
+    await expect(main()).rejects.toThrow('Flight tracker completed with errors: LINE notification failed');
+    expect(console.error).toHaveBeenCalledWith('LINE notification failed: LINE 500');
+  });
+
+  it('continues searching remaining routes and sends LINE notification when one route fails, then throws', async () => {
+    mockedLoadConfig.mockResolvedValueOnce({
+      ...baseConfig,
+      routes: [
+        baseConfig.routes[0],
+        {
+          name: '大阪(關西)',
+          departure_id: 'TPE',
+          arrival_id: 'KIX',
+          outboundDate: '2026-11-10',
+          returnDate: '2026-11-15',
+          maxPrice: 12000,
+          allowedAirlines: [{ codes: ['CI'], patterns: ['China Airlines'] }]
+        }
+      ]
+    });
+    mockedFetchMatchingFlights
+      .mockRejectedValueOnce(new Error('SerpApi search failed for TPE->NRT: timeout'))
+      .mockResolvedValueOnce([
+        { price: 9800, link: 'https://flights.example/kix', airline: 'China Airlines', outboundTime: '2026-11-10 09:00' }
+      ]);
+    mockedSendFlexMessage.mockResolvedValueOnce();
+
+    await expect(main()).rejects.toThrow('Flight tracker completed with errors: 1 route search(es) failed');
+    expect(mockedFetchMatchingFlights).toHaveBeenCalledTimes(2);
+    expect(mockedSendFlexMessage).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Failed to search 東京(成田)'));
   });
 
   it('skips notification when flights exist but none are under maxPrice', async () => {

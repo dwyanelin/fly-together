@@ -7,6 +7,7 @@ import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { AirlineConfig, RawRoute, RouteConfig, RoutesPayload } from './types.js';
 import { airportName } from './utils/airports.js';
+import { formatErrorSummary, isRetryableHttpError, withRetry } from './utils/http.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -14,6 +15,10 @@ const __dirname = dirname(__filename);
 // Hard cap on searched routes: 2 routes × 4 cron runs/day × 31 days = 248
 // SerpApi calls/month, within the free tier of 250.
 const MAX_ROUTES = 2;
+
+const ROUTES_TIMEOUT_MS = 25000;
+const ROUTES_MAX_ATTEMPTS = 4; // 1 initial + 3 retries
+const ROUTES_INITIAL_DELAY_MS = 2000;
 
 // All routes share these defaults; users only configure dates/airports/price.
 const CURRENCY = 'TWD';
@@ -27,11 +32,29 @@ const traditionalAirlines: AirlineConfig[] = [
 
 async function fetchRawRoutes(routesApiUrl: string): Promise<RawRoute[]> {
   const url = `${routesApiUrl}${routesApiUrl.includes('?') ? '&' : '?'}action=list`;
-  const response = await axios.get<RoutesPayload>(url, { timeout: 15000 });
-  if (!response.data || !Array.isArray(response.data.routes)) {
-    throw new Error(`Routes API returned unexpected payload: ${JSON.stringify(response.data)}`);
+
+  let payload: RoutesPayload;
+  try {
+    payload = await withRetry(
+      async () => {
+        const response = await axios.get<RoutesPayload>(url, { timeout: ROUTES_TIMEOUT_MS });
+        return response.data;
+      },
+      {
+        label: 'Routes API',
+        maxAttempts: ROUTES_MAX_ATTEMPTS,
+        initialDelayMs: ROUTES_INITIAL_DELAY_MS,
+        isRetryable: error => isRetryableHttpError(error, { retryOn429: true })
+      }
+    );
+  } catch (error) {
+    throw new Error(`Failed to fetch routes from Routes API: ${formatErrorSummary(error)}`);
   }
-  return response.data.routes;
+
+  if (!payload || !Array.isArray(payload.routes)) {
+    throw new Error(`Routes API returned unexpected payload: ${JSON.stringify(payload)}`);
+  }
+  return payload.routes;
 }
 
 function readLocalRoutes(): RawRoute[] {
