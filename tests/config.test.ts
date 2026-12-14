@@ -20,10 +20,12 @@ beforeEach(() => {
   delete process.env.LINE_CHANNEL_ACCESS_TOKEN;
   delete process.env.LINE_USER_ID;
   vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
   process.env = { ...originalEnv };
+  vi.useRealTimers();
 });
 
 describe('loadConfig', () => {
@@ -79,7 +81,7 @@ describe('loadConfig', () => {
 
     expect(mockedAxios.get).toHaveBeenCalledWith(
       'https://script.google.com/macros/s/abc/exec?action=list',
-      { timeout: 15000 }
+      { timeout: 25000 }
     );
     expect(cfg.serpApiKey).toBe('serp-key');
     expect(cfg.lineChannelAccessToken).toBe('line-token');
@@ -99,7 +101,7 @@ describe('loadConfig', () => {
 
     expect(mockedAxios.get).toHaveBeenCalledWith(
       'https://script.google.com/macros/s/abc/exec?foo=bar&action=list',
-      { timeout: 15000 }
+      { timeout: 25000 }
     );
     expect(cfg.routes).toEqual([]);
   });
@@ -112,5 +114,50 @@ describe('loadConfig', () => {
     });
 
     await expect(loadConfig()).rejects.toThrow('Routes API returned unexpected payload');
+  });
+
+  it('retries Routes API on transient timeouts/5xx/429 and succeeds', async () => {
+    vi.useFakeTimers();
+    process.env.ROUTES_API_URL = 'https://script.google.com/macros/s/abc/exec';
+
+    mockedAxios.get
+      .mockRejectedValueOnce({ code: 'ECONNABORTED', message: 'timeout of 25000ms exceeded' })
+      .mockRejectedValueOnce({ response: { status: 429 }, message: 'Too Many Requests' })
+      .mockResolvedValueOnce({
+        data: {
+          routes: [
+            { departure_id: 'TSA', arrival_id: 'HND', outboundDate: '2027-02-06', returnDate: '2027-02-14', maxPrice: 15000 }
+          ]
+        }
+      });
+
+    const promise = loadConfig();
+    await vi.runAllTimersAsync();
+    const cfg = await promise;
+
+    expect(mockedAxios.get).toHaveBeenCalledTimes(3);
+    expect(cfg.routes).toHaveLength(1);
+    expect(cfg.routes[0].arrival_id).toBe('HND');
+  });
+
+  it('throws a concise formatted error when Routes API exhausts all retries', async () => {
+    vi.useFakeTimers();
+    process.env.ROUTES_API_URL = 'https://script.google.com/macros/s/abc/exec';
+
+    mockedAxios.get.mockRejectedValue({
+      isAxiosError: true,
+      code: 'ECONNABORTED',
+      message: 'timeout of 25000ms exceeded',
+      config: { url: 'https://secret.example.com' }
+    });
+
+    const promise = loadConfig();
+    const assertion = expect(promise).rejects.toThrow(
+      'Failed to fetch routes from Routes API: timeout of 25000ms exceeded (code=ECONNABORTED)'
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+
+    expect(mockedAxios.get).toHaveBeenCalledTimes(4);
   });
 });

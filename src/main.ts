@@ -4,11 +4,18 @@ import { loadConfig } from './config.js';
 import { fetchMatchingFlights } from './services/serpapi.js';
 import { sendFlexMessage } from './services/linemessaging.js';
 import { buildFlexBubble, buildCarouselMessage } from './services/flex-builder.js';
+import { formatErrorSummary } from './utils/http.js';
+
+function formatElapsedSeconds(startMs: number): string {
+  return `${((Date.now() - startMs) / 1000).toFixed(1)}s`;
+}
 
 export async function main() {
   console.log('--- Starting Flight Tracker ---');
 
+  const configStart = Date.now();
   const config = await loadConfig();
+  console.log(`Loaded ${config.routes.length} route(s) in ${formatElapsedSeconds(configStart)}.`);
 
   if (!config.serpApiKey) {
     console.error('Error: SERPAPI_KEY is not defined in environment variables.');
@@ -24,7 +31,9 @@ export async function main() {
   const bubbles: object[] = [];
   const altSummaries: string[] = [];
   let routesSearched = 0;
+  let routesFailed = 0;
   let totalMatches = 0;
+  let notificationFailed = false;
 
   for (const route of config.routes) {
     routesSearched++;
@@ -34,15 +43,26 @@ export async function main() {
       console.log(`Allowed airlines: ${route.allowedAirlines.map(a => a.codes.join('/')).join(', ')}`);
     }
 
-    const results = await fetchMatchingFlights(
-      config.serpApiKey,
-      route.departure_id,
-      route.arrival_id,
-      route.outboundDate,
-      route.returnDate,
-      config.currency,
-      route.allowedAirlines
-    );
+    const routeStart = Date.now();
+    let results: Awaited<ReturnType<typeof fetchMatchingFlights>>;
+    try {
+      results = await fetchMatchingFlights(
+        config.serpApiKey,
+        route.departure_id,
+        route.arrival_id,
+        route.outboundDate,
+        route.returnDate,
+        config.currency,
+        route.allowedAirlines
+      );
+      console.log(`Fetched ${results.length} flight option(s) in ${formatElapsedSeconds(routeStart)}.`);
+    } catch (error) {
+      routesFailed++;
+      console.error(
+        `Failed to search ${route.name} (${route.departure_id} -> ${route.arrival_id}) after ${formatElapsedSeconds(routeStart)}: ${formatErrorSummary(error)}`
+      );
+      continue;
+    }
 
     if (results.length > 0) {
       console.log(`Target threshold: ${config.currency} ${route.maxPrice}`);
@@ -82,22 +102,34 @@ export async function main() {
   }
 
   // Send Flex Message if any routes match
+  let sentNotifications = 0;
   if (bubbles.length > 0) {
     console.log('\nSending LINE Flex Message...');
     const altText = `✈️ 發現達標機票！${altSummaries.join(' / ')}`;
     const flexMessage = buildCarouselMessage(bubbles, altText);
     try {
       await sendFlexMessage(config.lineChannelAccessToken, flexMessage, config.lineUserId);
+      sentNotifications = 1;
     } catch (error) {
-      console.error('LINE notification failed:', error);
+      notificationFailed = true;
+      console.error(`LINE notification failed: ${formatErrorSummary(error)}`);
     }
   } else {
     console.log('\nNo matching flights found. Notification skipped.');
   }
 
   // Summary
-  console.log(`\n📊 Summary: searched ${routesSearched} routes, found ${totalMatches} affordable flights, sent ${bubbles.length > 0 ? 1 : 0} notification(s).`);
+  console.log(
+    `\n📊 Summary: searched ${routesSearched} route(s) (${routesFailed} failed), found ${totalMatches} affordable flight(s), sent ${sentNotifications} notification(s).`
+  );
   console.log('--- Finished Flight Tracker ---');
+
+  if (routesFailed > 0 || notificationFailed) {
+    const reasons: string[] = [];
+    if (routesFailed > 0) reasons.push(`${routesFailed} route search(es) failed`);
+    if (notificationFailed) reasons.push('LINE notification failed');
+    throw new Error(`Flight tracker completed with errors: ${reasons.join('; ')}`);
+  }
 }
 
 // Execute logic when run directly as CLI entrypoint
@@ -105,7 +137,7 @@ const isDirectRun = Boolean(process.argv[1]) && fileURLToPath(import.meta.url) =
 /* v8 ignore next 6 */
 if (isDirectRun) {
   main().catch(err => {
-    console.error('Unhandled error in main execution:', err);
+    console.error(`Flight tracker failed: ${formatErrorSummary(err)}`);
     process.exit(1);
   });
 }

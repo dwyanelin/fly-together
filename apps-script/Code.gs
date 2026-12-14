@@ -24,6 +24,11 @@ var DEFAULT_GITHUB_WORKFLOW = 'cron.yml';
 var DEFAULT_GITHUB_REF = 'main';
 var MONITOR_HOURS_TAIPEI = [8, 12, 17, 22];
 
+var ROUTES_CACHE_KEY = 'routes_v1';
+var ROUTES_CACHE_TTL_SEC = 300; // 5 分鐘快取；LINE 表單增刪改時會主動清除並重建
+var DISPATCH_MAX_ATTEMPTS = 3;
+var DISPATCH_INITIAL_DELAY_MS = 2000;
+
 // ---------- Web entrypoints ----------
 
 function doGet(e) {
@@ -61,21 +66,54 @@ function jsonResponse_(obj) {
 
 // ---------- Called from form.html via google.script.run ----------
 
-function getRoutes() {
+function clearRoutesCache_() {
+  try {
+    CacheService.getScriptCache().remove(ROUTES_CACHE_KEY);
+  } catch (e) {
+    Logger.log('Failed to clear routes cache: ' + e.message);
+  }
+}
+
+function getRoutes(bypassCache) {
+  var cache = null;
+  if (!bypassCache) {
+    try {
+      cache = CacheService.getScriptCache();
+      var cached = cache.get(ROUTES_CACHE_KEY);
+      if (cached) {
+        return JSON.parse(cached);
+      }
+    } catch (e) {
+      Logger.log('Routes cache read failed, falling back to Sheet: ' + e.message);
+    }
+  }
+
   var sheet = getOrCreateSheet_();
   var lastRow = sheet.getLastRow();
-  if (lastRow < 2) return [];
+  var routes = lastRow < 2
+    ? []
+    : sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues().map(function (row) {
+        return {
+          outboundDate: toDateString_(row[0]),
+          returnDate: toDateString_(row[1]),
+          departure_id: String(row[2]),
+          arrival_id: String(row[3]),
+          maxPrice: Number(row[4]),
+          updatedAt: row[5] ? new Date(row[5]).toISOString() : ''
+        };
+      });
 
-  return sheet.getRange(2, 1, lastRow - 1, HEADERS.length).getValues().map(function (row) {
-    return {
-      outboundDate: toDateString_(row[0]),
-      returnDate: toDateString_(row[1]),
-      departure_id: String(row[2]),
-      arrival_id: String(row[3]),
-      maxPrice: Number(row[4]),
-      updatedAt: row[5] ? new Date(row[5]).toISOString() : ''
-    };
-  });
+  try {
+    (cache || CacheService.getScriptCache()).put(
+      ROUTES_CACHE_KEY,
+      JSON.stringify(routes),
+      ROUTES_CACHE_TTL_SEC
+    );
+  } catch (e) {
+    Logger.log('Routes cache write failed: ' + e.message);
+  }
+
+  return routes;
 }
 
 function submitRoute(data) {
@@ -111,7 +149,8 @@ function submitRoute(data) {
       sheet.getRange(2 + oldestIndex, 1, 1, HEADERS.length).setValues([newRow]);
     }
 
-    return { ok: true, message: '設定完成！低於門檻價時會透過 LINE 通知。', routes: getRoutes() };
+    clearRoutesCache_();
+    return { ok: true, message: '設定完成！低於門檻價時會透過 LINE 通知。', routes: getRoutes(true) };
   } finally {
     lock.releaseLock();
   }
@@ -150,11 +189,12 @@ function deleteRoute(target) {
     }
 
     if (rowIndexToDelete === -1) {
-      return { ok: false, message: '找不到該路線（可能已被更新或刪除）', routes: getRoutes() };
+      return { ok: false, message: '找不到該路線（可能已被更新或刪除）', routes: getRoutes(true) };
     }
 
     sheet.deleteRow(2 + rowIndexToDelete);
-    return { ok: true, message: '已刪除該追蹤路線', routes: getRoutes() };
+    clearRoutesCache_();
+    return { ok: true, message: '已刪除該追蹤路線', routes: getRoutes(true) };
   } finally {
     lock.releaseLock();
   }
@@ -196,7 +236,7 @@ function updateRoute(target, data) {
     }
 
     if (rowIndexToUpdate === -1) {
-      return { ok: false, message: '找不到該路線（可能已被更新或刪除）', routes: getRoutes() };
+      return { ok: false, message: '找不到該路線（可能已被更新或刪除）', routes: getRoutes(true) };
     }
 
     var updatedRow = [
@@ -208,7 +248,8 @@ function updateRoute(target, data) {
       new Date().toISOString()
     ];
     sheet.getRange(2 + rowIndexToUpdate, 1, 1, HEADERS.length).setValues([updatedRow]);
-    return { ok: true, message: '已更新追蹤路線', routes: getRoutes() };
+    clearRoutesCache_();
+    return { ok: true, message: '已更新追蹤路線', routes: getRoutes(true) };
   } finally {
     lock.releaseLock();
   }
@@ -295,8 +336,15 @@ function triggerFlightMonitor() {
   var workflow = props.getProperty('GITHUB_WORKFLOW') || DEFAULT_GITHUB_WORKFLOW;
   var ref = props.getProperty('GITHUB_REF') || DEFAULT_GITHUB_REF;
 
+  // 預熱路線快取，讓約 15~20 秒後啟動的 GitHub Actions 呼叫 ?action=list 時免碰試算表
+  try {
+    getRoutes();
+  } catch (e) {
+    Logger.log('Routes cache warm-up skipped: ' + e.message);
+  }
+
   var url = 'https://api.github.com/repos/' + repo + '/actions/workflows/' + workflow + '/dispatches';
-  var res = UrlFetchApp.fetch(url, {
+  var fetchOptions = {
     method: 'post',
     contentType: 'application/json',
     headers: {
@@ -306,14 +354,31 @@ function triggerFlightMonitor() {
     },
     payload: JSON.stringify({ ref: ref }),
     muteHttpExceptions: true
-  });
+  };
 
-  var code = res.getResponseCode();
-  if (code !== 204) {
-    throw new Error('GitHub workflow_dispatch 觸發失敗 (HTTP ' + code + '): ' + res.getContentText());
+  for (var attempt = 1; attempt <= DISPATCH_MAX_ATTEMPTS; attempt++) {
+    try {
+      var res = UrlFetchApp.fetch(url, fetchOptions);
+      var code = res.getResponseCode();
+      if (code === 204) {
+        Logger.log('Triggered GitHub Actions workflow: ' + repo + '/' + workflow + '@' + ref);
+        return;
+      }
+
+      var retryableStatus = code === 408 || code === 429 || code >= 500;
+      if (!retryableStatus || attempt === DISPATCH_MAX_ATTEMPTS) {
+        throw new Error('GitHub workflow_dispatch 觸發失敗 (HTTP ' + code + '): ' + res.getContentText());
+      }
+      Logger.log('GitHub workflow_dispatch HTTP ' + code + ' (attempt ' + attempt + '/' + DISPATCH_MAX_ATTEMPTS + '), retrying...');
+    } catch (err) {
+      if (attempt === DISPATCH_MAX_ATTEMPTS || String(err.message).indexOf('GitHub workflow_dispatch 觸發失敗') === 0) {
+        throw err;
+      }
+      Logger.log('GitHub workflow_dispatch error (attempt ' + attempt + '/' + DISPATCH_MAX_ATTEMPTS + '): ' + err.message + ', retrying...');
+    }
+
+    Utilities.sleep(DISPATCH_INITIAL_DELAY_MS * Math.pow(2, attempt - 1));
   }
-
-  Logger.log('Triggered GitHub Actions workflow: ' + repo + '/' + workflow + '@' + ref);
 }
 
 /**
