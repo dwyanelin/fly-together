@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import axios from 'axios';
 import { sendLineMessage, sendFlexMessage } from '../../src/services/linemessaging.js';
 
@@ -10,6 +10,10 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('linemessaging', () => {
   it('skips sending and warns when channelAccessToken is empty', async () => {
     await sendLineMessage('', 'Hello');
@@ -19,7 +23,7 @@ describe('linemessaging', () => {
     expect(console.warn).toHaveBeenCalledTimes(2);
   });
 
-  it('broadcasts text message when userId is not provided', async () => {
+  it('broadcasts text message with X-Line-Retry-Key when userId is not provided', async () => {
     mockedAxios.post.mockResolvedValueOnce({ status: 200, data: {} });
 
     await sendLineMessage('token-123', '便宜機票來囉');
@@ -30,9 +34,10 @@ describe('linemessaging', () => {
       {
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer token-123'
+          'Authorization': 'Bearer token-123',
+          'X-Line-Retry-Key': expect.stringMatching(/^[0-9a-f-]{36}$/i)
         },
-        timeout: 10000
+        timeout: 15000
       }
     );
   });
@@ -45,7 +50,7 @@ describe('linemessaging', () => {
     expect(mockedAxios.post).toHaveBeenCalledWith(
       'https://api.line.me/v2/bot/message/push',
       { to: 'U12345', messages: [{ type: 'text', text: '測試訊息' }] },
-      expect.objectContaining({ timeout: 10000 })
+      expect.objectContaining({ timeout: 15000 })
     );
   });
 
@@ -75,18 +80,51 @@ describe('linemessaging', () => {
     );
   });
 
-  it('throws detailed error with response data on LINE API failure', async () => {
+  it('retries on transient failure with the same X-Line-Retry-Key and succeeds', async () => {
+    vi.useFakeTimers();
+    mockedAxios.post
+      .mockRejectedValueOnce({ code: 'ECONNABORTED', message: 'timeout of 15000ms exceeded' })
+      .mockRejectedValueOnce({ response: { status: 503 }, message: 'Service Unavailable' })
+      .mockResolvedValueOnce({ status: 200, data: {} });
+
+    const promise = sendFlexMessage('token-abc', { type: 'flex' });
+    await vi.runAllTimersAsync();
+    await expect(promise).resolves.toBeUndefined();
+
+    expect(mockedAxios.post).toHaveBeenCalledTimes(3);
+    const key1 = (mockedAxios.post.mock.calls[0][2]?.headers as Record<string, string>)['X-Line-Retry-Key'];
+    const key2 = (mockedAxios.post.mock.calls[1][2]?.headers as Record<string, string>)['X-Line-Retry-Key'];
+    const key3 = (mockedAxios.post.mock.calls[2][2]?.headers as Record<string, string>)['X-Line-Retry-Key'];
+    expect(key1).toBe(key2);
+    expect(key2).toBe(key3);
+  });
+
+  it('treats HTTP 409 on a retry attempt as already accepted (idempotent success)', async () => {
+    vi.useFakeTimers();
+    mockedAxios.post
+      .mockRejectedValueOnce({ code: 'ECONNABORTED', message: 'timeout of 15000ms exceeded' })
+      .mockRejectedValueOnce({ response: { status: 409, data: { message: 'Already accepted' } }, message: 'Conflict' });
+
+    const promise = sendFlexMessage('token-abc', { type: 'flex' }, 'U12345');
+    await vi.runAllTimersAsync();
+    await expect(promise).resolves.toBeUndefined();
+
+    expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+    expect(console.log).toHaveBeenCalledWith(expect.stringContaining('HTTP 409'));
+  });
+
+  it('throws detailed error with response message on LINE API failure', async () => {
     mockedAxios.post.mockRejectedValueOnce({
-      response: { data: { message: 'Invalid token' } },
+      response: { status: 401, data: { message: 'Invalid token' } },
       message: 'Request failed with status code 401'
     });
 
     await expect(sendFlexMessage('bad-token', { type: 'flex' })).rejects.toThrow(
-      'Failed to send LINE broadcast message: {"message":"Invalid token"}'
+      'Failed to send LINE broadcast message: HTTP 401: Invalid token'
     );
   });
 
-  it('throws error with error.message when no response data is present', async () => {
+  it('throws formatted error when no response data is present', async () => {
     mockedAxios.post.mockRejectedValueOnce(new Error('ETIMEDOUT'));
 
     await expect(sendLineMessage('token-123', 'hi', 'U123')).rejects.toThrow(

@@ -80,14 +80,21 @@ describe('fetchMatchingFlights', () => {
     expect(results[0].airline).toBe('EVA Air');
   });
 
-  it('returns empty array on API error', async () => {
-    mockedAxios.get.mockRejectedValue(new Error('Network error'));
+  it('throws clean formatted error on non-retryable API error (including 429 quota exhaustion)', async () => {
+    mockedAxios.get.mockRejectedValueOnce({
+      response: { status: 429, data: { error: 'Your account has run out of searches.' } },
+      message: 'Request failed with status code 429'
+    });
 
-    const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD'
+    await expect(
+      fetchMatchingFlights('test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD')
+    ).rejects.toThrow('SerpApi search failed for TPE->NRT: HTTP 429: Your account has run out of searches.');
+
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+    expect(mockedAxios.get).toHaveBeenCalledWith(
+      'https://serpapi.com/search.json',
+      expect.objectContaining({ timeout: 30000 })
     );
-
-    expect(results).toEqual([]);
   });
 
   it('includes Google Flights link in results', async () => {
