@@ -1,10 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import axios from 'axios';
-import { readFileSync } from 'fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config.js';
 
 vi.mock('axios');
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   readFileSync: vi.fn()
 }));
 
@@ -58,7 +58,13 @@ describe('loadConfig', () => {
       arrival_id: 'NRT',
       maxPrice: 12000
     });
-    expect(cfg.routes[0].allowedAirlines?.map(a => a.codes[0])).toEqual(['CI', 'BR', 'JX', 'JL', 'NH']);
+    expect(cfg.routes[0].allowedAirlines?.map(a => a.codes[0])).toEqual([
+      'CI',
+      'BR',
+      'JX',
+      'JL',
+      'NH'
+    ]);
   });
 
   it('fetches routes from ROUTES_API_URL and caps results to MAX_ROUTES (2)', async () => {
@@ -70,9 +76,27 @@ describe('loadConfig', () => {
     mockedAxios.get.mockResolvedValueOnce({
       data: {
         routes: [
-          { departure_id: 'TPE', arrival_id: 'NRT', outboundDate: '2026-10-24', returnDate: '2026-11-01', maxPrice: 12000 },
-          { departure_id: 'TPE', arrival_id: 'KIX', outboundDate: '2026-11-10', returnDate: '2026-11-15', maxPrice: 10000 },
-          { departure_id: 'TPE', arrival_id: 'CTS', outboundDate: '2026-12-01', returnDate: '2026-12-06', maxPrice: 15000 }
+          {
+            departure_id: 'TPE',
+            arrival_id: 'NRT',
+            outboundDate: '2026-10-24',
+            returnDate: '2026-11-01',
+            maxPrice: 12000
+          },
+          {
+            departure_id: 'TPE',
+            arrival_id: 'KIX',
+            outboundDate: '2026-11-10',
+            returnDate: '2026-11-15',
+            maxPrice: 10000
+          },
+          {
+            departure_id: 'TPE',
+            arrival_id: 'CTS',
+            outboundDate: '2026-12-01',
+            returnDate: '2026-12-06',
+            maxPrice: 15000
+          }
         ]
       }
     });
@@ -126,7 +150,13 @@ describe('loadConfig', () => {
       .mockResolvedValueOnce({
         data: {
           routes: [
-            { departure_id: 'TSA', arrival_id: 'HND', outboundDate: '2027-02-06', returnDate: '2027-02-14', maxPrice: 15000 }
+            {
+              departure_id: 'TSA',
+              arrival_id: 'HND',
+              outboundDate: '2027-02-06',
+              returnDate: '2027-02-14',
+              maxPrice: 15000
+            }
           ]
         }
       });

@@ -1,7 +1,7 @@
 import axios from 'axios';
-import { SerpApiResponse, AirlineConfig } from '../types.js';
-import { generateGoogleFlightsUrl } from '../utils/tfs-gen.js';
+import type { AirlineConfig, SerpApiResponse } from '../types.js';
 import { formatErrorSummary, isRetryableHttpError, withRetry } from '../utils/http.js';
+import { generateGoogleFlightsUrl } from '../utils/tfs-gen.js';
 
 const SERPAPI_TIMEOUT_MS = 30000;
 const SERPAPI_MAX_ATTEMPTS = 3; // 1 initial + 2 retries
@@ -15,7 +15,7 @@ export async function fetchMatchingFlights(
   returnDate: string,
   currency: string = 'TWD',
   allowedAirlines?: AirlineConfig[]
-): Promise<Array<{ price: number; link: string; airline: string; outboundTime: string; }>> {
+): Promise<Array<{ price: number; link: string; airline: string; outboundTime: string }>> {
   const url = 'https://serpapi.com/search.json';
 
   const params: Record<string, string> = {
@@ -56,7 +56,9 @@ export async function fetchMatchingFlights(
       }
     );
   } catch (error) {
-    throw new Error(`SerpApi search failed for ${departureId}->${arrivalId}: ${formatErrorSummary(error)}`);
+    throw new Error(
+      `SerpApi search failed for ${departureId}->${arrivalId}: ${formatErrorSummary(error)}`
+    );
   }
 
   // Combine both 'best_flights' and 'other_flights' to ensure we don't miss traditional airlines
@@ -67,9 +69,16 @@ export async function fetchMatchingFlights(
   if (allowedAirlines && allowedAirlines.length > 0) {
     flights = flights.filter(flight =>
       flight.flights.every(segment =>
-        allowedAirlines.some(allowed =>
-          allowed.patterns.some(pattern => segment.airline.toLowerCase().includes(pattern.toLowerCase())) ||
-          allowed.codes.some(code => segment.airline.toLowerCase() === code.toLowerCase() || segment.flight_number?.startsWith(code))
+        allowedAirlines.some(
+          allowed =>
+            allowed.patterns.some(pattern =>
+              segment.airline.toLowerCase().includes(pattern.toLowerCase())
+            ) ||
+            allowed.codes.some(
+              code =>
+                segment.airline.toLowerCase() === code.toLowerCase() ||
+                segment.flight_number?.startsWith(code)
+            )
         )
       )
     );
@@ -94,7 +103,7 @@ export async function fetchMatchingFlights(
     allAirlineCodes
   );
 
-  const results: Array<{ price: number; link: string; airline: string; outboundTime: string; }> = [];
+  const results: Array<{ price: number; link: string; airline: string; outboundTime: string }> = [];
   if (flights.length > 0) {
     // Return all matched flights without grouping by airline
     // We will sort them by price
@@ -119,4 +128,3 @@ export async function fetchMatchingFlights(
 
   return results;
 }
-

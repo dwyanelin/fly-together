@@ -1,9 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import {
-  formatErrorSummary,
-  isRetryableHttpError,
-  withRetry
-} from '../../src/utils/http.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { formatErrorSummary, isRetryableHttpError, withRetry } from '../../src/utils/http.js';
 
 beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -112,7 +108,9 @@ describe('formatErrorSummary', () => {
       code: 'ECONNABORTED',
       message: 'timeout of 25000ms exceeded',
       config: { url: 'https://secret.example.com?api_key=SECRET' },
-      request: { _currentUrl: 'https://script.googleusercontent.com/macros/echo?user_content_key=SECRET' }
+      request: {
+        _currentUrl: 'https://script.googleusercontent.com/macros/echo?user_content_key=SECRET'
+      }
     });
     expect(formatted).toBe('timeout of 25000ms exceeded (code=ECONNABORTED)');
     expect(formatted).not.toContain('SECRET');
@@ -182,9 +180,9 @@ describe('withRetry', () => {
   it('does not retry non-retryable errors', async () => {
     const fn = vi.fn().mockRejectedValue({ response: { status: 400 }, message: 'Bad Request' });
 
-    await expect(
-      withRetry(fn, { label: 'Test API', maxAttempts: 3 })
-    ).rejects.toMatchObject({ response: { status: 400 } });
+    await expect(withRetry(fn, { label: 'Test API', maxAttempts: 3 })).rejects.toMatchObject({
+      response: { status: 400 }
+    });
 
     expect(fn).toHaveBeenCalledTimes(1);
   });

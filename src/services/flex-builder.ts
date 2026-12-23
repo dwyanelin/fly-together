@@ -31,7 +31,7 @@ const MAX_DISPLAY_FLIGHTS = 5;
 function calcTripDays(outboundDate: string, returnDate: string): number | null {
   const start = new Date(`${outboundDate}T00:00:00Z`).getTime();
   const end = new Date(`${returnDate}T00:00:00Z`).getTime();
-  if (isNaN(start) || isNaN(end) || end < start) return null;
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
   return Math.round((end - start) / (1000 * 60 * 60 * 24));
 }
 
@@ -194,7 +194,14 @@ export function buildFlexBubble(input: BubbleInput): object {
       contents: [
         { type: 'text', text: '航空公司', size: 'xxs', color: INK_MUTED, flex: 4 },
         { type: 'text', text: '出發', size: 'xxs', color: INK_MUTED, flex: 2, align: 'center' },
-        { type: 'text', text: `價格(${currency})`, size: 'xxs', color: INK_MUTED, flex: 3, align: 'end' }
+        {
+          type: 'text',
+          text: `價格(${currency})`,
+          size: 'xxs',
+          color: INK_MUTED,
+          flex: 3,
+          align: 'end'
+        }
       ]
     },
     {

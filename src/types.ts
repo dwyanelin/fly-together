@@ -6,12 +6,12 @@ export interface AirlineConfig {
 // A resolved route ready for searching — dates are per-route because
 // users configure each route (with its own dates) via the LINE form.
 export interface RouteConfig {
-  name: string;         // display name derived from arrival IATA code
+  name: string; // display name derived from arrival IATA code
   departure_id: string; // TPE | TSA
-  arrival_id: string;   // ex: NRT
+  arrival_id: string; // ex: NRT
   outboundDate: string; // YYYY-MM-DD
-  returnDate: string;   // YYYY-MM-DD
-  maxPrice: number;     // ex: 13000 (TWD)
+  returnDate: string; // YYYY-MM-DD
+  maxPrice: number; // ex: 13000 (TWD)
   allowedAirlines?: AirlineConfig[];
 }
 
@@ -33,8 +33,8 @@ export interface SerpApiFlightResult {
   type?: string;
   extensions?: string[];
   flights: Array<{
-    departure_airport: { id: string, name: string, time: string };
-    arrival_airport: { id: string, name: string, time: string };
+    departure_airport: { id: string; name: string; time: string };
+    arrival_airport: { id: string; name: string; time: string };
     airline: string;
     flight_number: string;
   }>;

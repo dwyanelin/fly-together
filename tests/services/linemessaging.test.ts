@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import axios from 'axios';
-import { sendLineMessage, sendFlexMessage } from '../../src/services/linemessaging.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sendFlexMessage, sendLineMessage } from '../../src/services/linemessaging.js';
 
 vi.mock('axios');
 const mockedAxios = vi.mocked(axios, true);
@@ -34,7 +34,7 @@ describe('linemessaging', () => {
       {
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': 'Bearer token-123',
+          Authorization: 'Bearer token-123',
           'X-Line-Retry-Key': expect.stringMatching(/^[0-9a-f-]{36}$/i)
         },
         timeout: 15000
@@ -92,9 +92,14 @@ describe('linemessaging', () => {
     await expect(promise).resolves.toBeUndefined();
 
     expect(mockedAxios.post).toHaveBeenCalledTimes(3);
-    const key1 = (mockedAxios.post.mock.calls[0][2]?.headers as Record<string, string>)['X-Line-Retry-Key'];
-    const key2 = (mockedAxios.post.mock.calls[1][2]?.headers as Record<string, string>)['X-Line-Retry-Key'];
-    const key3 = (mockedAxios.post.mock.calls[2][2]?.headers as Record<string, string>)['X-Line-Retry-Key'];
+    const getRetryKey = (callIndex: number) =>
+      (
+        mockedAxios.post.mock.calls[callIndex]?.[2]?.headers as Record<string, string> | undefined
+      )?.['X-Line-Retry-Key'];
+    const key1 = getRetryKey(0);
+    const key2 = getRetryKey(1);
+    const key3 = getRetryKey(2);
+    expect(key1).toBeTruthy();
     expect(key1).toBe(key2);
     expect(key2).toBe(key3);
   });
@@ -103,7 +108,10 @@ describe('linemessaging', () => {
     vi.useFakeTimers();
     mockedAxios.post
       .mockRejectedValueOnce({ code: 'ECONNABORTED', message: 'timeout of 15000ms exceeded' })
-      .mockRejectedValueOnce({ response: { status: 409, data: { message: 'Already accepted' } }, message: 'Conflict' });
+      .mockRejectedValueOnce({
+        response: { status: 409, data: { message: 'Already accepted' } },
+        message: 'Conflict'
+      });
 
     const promise = sendFlexMessage('token-abc', { type: 'flex' }, 'U12345');
     await vi.runAllTimersAsync();
