@@ -1,18 +1,25 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
 import axios from 'axios';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fetchMatchingFlights } from '../../src/services/serpapi.js';
 
 vi.mock('axios');
 const mockedAxios = vi.mocked(axios, true);
 
-const makeFlight = (airline: string, flightNumber: string, price: number, time: string = '2026-10-24 08:30') => ({
+const makeFlight = (
+  airline: string,
+  flightNumber: string,
+  price: number,
+  time: string = '2026-10-24 08:30'
+) => ({
   price,
-  flights: [{
-    departure_airport: { id: 'TPE', name: 'Taipei', time },
-    arrival_airport: { id: 'NRT', name: 'Narita', time: '2026-10-24 12:30' },
-    airline,
-    flight_number: flightNumber
-  }]
+  flights: [
+    {
+      departure_airport: { id: 'TPE', name: 'Taipei', time },
+      arrival_airport: { id: 'NRT', name: 'Narita', time: '2026-10-24 12:30' },
+      airline,
+      flight_number: flightNumber
+    }
+  ]
 });
 
 beforeEach(() => {
@@ -30,8 +37,16 @@ describe('fetchMatchingFlights', () => {
     });
 
     const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD',
-      [{ codes: ['CI'], patterns: ['China Airlines'] }, { codes: ['BR'], patterns: ['EVA Air'] }]
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01',
+      'TWD',
+      [
+        { codes: ['CI'], patterns: ['China Airlines'] },
+        { codes: ['BR'], patterns: ['EVA Air'] }
+      ]
     );
 
     expect(results.length).toBe(2);
@@ -52,7 +67,12 @@ describe('fetchMatchingFlights', () => {
     });
 
     const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD',
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01',
+      'TWD',
       [{ codes: ['CI'], patterns: ['China Airlines'] }]
     );
 
@@ -72,8 +92,16 @@ describe('fetchMatchingFlights', () => {
     });
 
     const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD',
-      [{ codes: ['CI'], patterns: ['China Airlines'] }, { codes: ['BR'], patterns: ['EVA Air'] }]
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01',
+      'TWD',
+      [
+        { codes: ['CI'], patterns: ['China Airlines'] },
+        { codes: ['BR'], patterns: ['EVA Air'] }
+      ]
     );
 
     expect(results.length).toBe(1);
@@ -88,7 +116,9 @@ describe('fetchMatchingFlights', () => {
 
     await expect(
       fetchMatchingFlights('test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD')
-    ).rejects.toThrow('SerpApi search failed for TPE->NRT: HTTP 429: Your account has run out of searches.');
+    ).rejects.toThrow(
+      'SerpApi search failed for TPE->NRT: HTTP 429: Your account has run out of searches.'
+    );
 
     expect(mockedAxios.get).toHaveBeenCalledTimes(1);
     expect(mockedAxios.get).toHaveBeenCalledWith(
@@ -107,7 +137,12 @@ describe('fetchMatchingFlights', () => {
     });
 
     const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD',
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01',
+      'TWD',
       [{ codes: ['CI'], patterns: ['China Airlines'] }]
     );
 
@@ -119,13 +154,20 @@ describe('fetchMatchingFlights', () => {
       data: {
         search_metadata: { status: 'Success' },
         best_flights: [
-          { ...makeFlight('China Airlines', 'CI100', 11000), extensions: ['Separate tickets booked together'] }
+          {
+            ...makeFlight('China Airlines', 'CI100', 11000),
+            extensions: ['Separate tickets booked together']
+          }
         ]
       }
     });
 
     const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01'
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01'
     );
 
     expect(results).toEqual([]);
@@ -138,19 +180,26 @@ describe('fetchMatchingFlights', () => {
         other_flights: [
           {
             price: 11500,
-            flights: [{
-              departure_airport: { id: 'TPE', name: 'Taipei', time: '' },
-              arrival_airport: { id: 'NRT', name: 'Narita', time: '' },
-              airline: 'Unknown Label',
-              flight_number: 'JX800'
-            }]
+            flights: [
+              {
+                departure_airport: { id: 'TPE', name: 'Taipei', time: '' },
+                arrival_airport: { id: 'NRT', name: 'Narita', time: '' },
+                airline: 'Unknown Label',
+                flight_number: 'JX800'
+              }
+            ]
           }
         ]
       }
     });
 
     const results = await fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD',
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01',
+      'TWD',
       [{ codes: ['JX'], patterns: ['STARLUX'] }]
     );
 
@@ -173,7 +222,12 @@ describe('fetchMatchingFlights', () => {
       });
 
     const promise = fetchMatchingFlights(
-      'test-key', 'TPE', 'NRT', '2026-10-24', '2026-11-01', 'TWD'
+      'test-key',
+      'TPE',
+      'NRT',
+      '2026-10-24',
+      '2026-11-01',
+      'TWD'
     );
     await vi.runAllTimersAsync();
     const results = await promise;

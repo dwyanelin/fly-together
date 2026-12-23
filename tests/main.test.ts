@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type AppConfig, loadConfig } from '../src/config.js';
 import { main } from '../src/main.js';
-import { loadConfig, type AppConfig } from '../src/config.js';
-import { fetchMatchingFlights } from '../src/services/serpapi.js';
+import { buildCarouselMessage, buildFlexBubble } from '../src/services/flex-builder.js';
 import { sendFlexMessage } from '../src/services/linemessaging.js';
-import { buildFlexBubble, buildCarouselMessage } from '../src/services/flex-builder.js';
+import { fetchMatchingFlights } from '../src/services/serpapi.js';
 
 vi.mock('../src/config.js');
 vi.mock('../src/services/serpapi.js');
@@ -41,8 +41,8 @@ beforeEach(() => {
   delete process.env.FORM_URL;
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  mockedBuildFlexBubble.mockReturnValue({ type: 'bubble' } as any);
-  mockedBuildCarouselMessage.mockReturnValue({ type: 'flex' } as any);
+  mockedBuildFlexBubble.mockReturnValue({ type: 'bubble' });
+  mockedBuildCarouselMessage.mockReturnValue({ type: 'flex' });
 });
 
 afterEach(() => {
@@ -74,8 +74,18 @@ describe('main', () => {
     process.env.FORM_URL = 'https://example.com/form';
     mockedLoadConfig.mockResolvedValueOnce(baseConfig);
     mockedFetchMatchingFlights.mockResolvedValueOnce([
-      { price: 10500, link: 'https://flights.example/1', airline: 'China Airlines', outboundTime: '2026-10-24 08:30' },
-      { price: 13500, link: 'https://flights.example/2', airline: 'China Airlines', outboundTime: '2026-10-24 14:00' }
+      {
+        price: 10500,
+        link: 'https://flights.example/1',
+        airline: 'China Airlines',
+        outboundTime: '2026-10-24 08:30'
+      },
+      {
+        price: 13500,
+        link: 'https://flights.example/2',
+        airline: 'China Airlines',
+        outboundTime: '2026-10-24 14:00'
+      }
     ]);
     mockedSendFlexMessage.mockResolvedValueOnce();
 
@@ -104,11 +114,18 @@ describe('main', () => {
   it('logs error and throws when LINE notification fails so CI surfaces the failure', async () => {
     mockedLoadConfig.mockResolvedValueOnce(baseConfig);
     mockedFetchMatchingFlights.mockResolvedValueOnce([
-      { price: 11000, link: 'https://flights.example/1', airline: 'China Airlines', outboundTime: '2026-10-24 08:30' }
+      {
+        price: 11000,
+        link: 'https://flights.example/1',
+        airline: 'China Airlines',
+        outboundTime: '2026-10-24 08:30'
+      }
     ]);
     mockedSendFlexMessage.mockRejectedValueOnce(new Error('LINE 500'));
 
-    await expect(main()).rejects.toThrow('Flight tracker completed with errors: LINE notification failed');
+    await expect(main()).rejects.toThrow(
+      'Flight tracker completed with errors: LINE notification failed'
+    );
     expect(console.error).toHaveBeenCalledWith('LINE notification failed: LINE 500');
   });
 
@@ -131,20 +148,34 @@ describe('main', () => {
     mockedFetchMatchingFlights
       .mockRejectedValueOnce(new Error('SerpApi search failed for TPE->NRT: timeout'))
       .mockResolvedValueOnce([
-        { price: 9800, link: 'https://flights.example/kix', airline: 'China Airlines', outboundTime: '2026-11-10 09:00' }
+        {
+          price: 9800,
+          link: 'https://flights.example/kix',
+          airline: 'China Airlines',
+          outboundTime: '2026-11-10 09:00'
+        }
       ]);
     mockedSendFlexMessage.mockResolvedValueOnce();
 
-    await expect(main()).rejects.toThrow('Flight tracker completed with errors: 1 route search(es) failed');
+    await expect(main()).rejects.toThrow(
+      'Flight tracker completed with errors: 1 route search(es) failed'
+    );
     expect(mockedFetchMatchingFlights).toHaveBeenCalledTimes(2);
     expect(mockedSendFlexMessage).toHaveBeenCalledTimes(1);
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Failed to search 東京(成田)'));
+    expect(console.error).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to search 東京(成田)')
+    );
   });
 
   it('skips notification when flights exist but none are under maxPrice', async () => {
     mockedLoadConfig.mockResolvedValueOnce(baseConfig);
     mockedFetchMatchingFlights.mockResolvedValueOnce([
-      { price: 15000, link: 'https://flights.example/1', airline: 'China Airlines', outboundTime: '2026-10-24 08:30' }
+      {
+        price: 15000,
+        link: 'https://flights.example/1',
+        airline: 'China Airlines',
+        outboundTime: '2026-10-24 08:30'
+      }
     ]);
 
     await main();

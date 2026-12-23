@@ -6,11 +6,14 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "lint": "biome check --error-on-warnings",
+    "lint:fix": "biome check --write",
     "start": "node dist/main.js",
     "dev": "tsx src/main.ts",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "setup:richmenu": "tsx scripts/setup-richmenu.ts"
+    "setup:richmenu": "tsx scripts/setup-richmenu.ts",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +25,7 @@
     "dotenv": "^17.3.1"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@types/node": "^25.5.0",
     "@vitest/coverage-v8": "^3.2.7",
     "tsx": "^4.19.0",

@@ -1,5 +1,5 @@
-// IATA 機場代碼 → 通知卡片顯示名稱
-// 查不到的代碼直接顯示代碼本身（不影響搜尋，只影響顯示）
+// Maps IATA airport codes to Traditional Chinese display names for notification cards.
+// Unknown codes gracefully fall back to the uppercased IATA code itself.
 const AIRPORT_NAMES: Record<string, string> = {
   TPE: '台北(桃園)',
   TSA: '台北(松山)',

@@ -1,5 +1,5 @@
+import { randomUUID } from 'node:crypto';
 import axios from 'axios';
-import { randomUUID } from 'crypto';
 import { formatErrorSummary, isRetryableHttpError, withRetry } from '../utils/http.js';
 
 const BROADCAST_URL = 'https://api.line.me/v2/bot/message/broadcast';
@@ -12,7 +12,7 @@ const LINE_INITIAL_DELAY_MS = 1000;
 function makeHeaders(token: string, retryKey: string) {
   return {
     'Content-Type': 'application/json',
-    'Authorization': `Bearer ${token}`,
+    Authorization: `Bearer ${token}`,
     'X-Line-Retry-Key': retryKey
   };
 }
@@ -42,9 +42,12 @@ async function sendMessages(
       async attempt => {
         try {
           await axios.post(url, body, { headers, timeout: LINE_TIMEOUT_MS });
-        } catch (error: any) {
-          if (attempt > 1 && error?.response?.status === 409) {
-            console.log(`LINE ${mode} message already accepted on a previous attempt (HTTP 409); treating as success.`);
+        } catch (error: unknown) {
+          const status = (error as { response?: { status?: number } })?.response?.status;
+          if (attempt > 1 && status === 409) {
+            console.log(
+              `LINE ${mode} message already accepted on a previous attempt (HTTP 409); treating as success.`
+            );
             return;
           }
           throw error;

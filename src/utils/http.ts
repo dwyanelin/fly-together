@@ -37,10 +37,7 @@ function asHttpError(error: unknown): HttpErrorLike | null {
   return null;
 }
 
-export function isRetryableHttpError(
-  error: unknown,
-  options: RetryableCheckOptions = {}
-): boolean {
+export function isRetryableHttpError(error: unknown, options: RetryableCheckOptions = {}): boolean {
   const err = asHttpError(error);
   if (!err) return false;
 
@@ -128,7 +125,7 @@ export async function withRetry<T>(
         throw error;
       }
 
-      const baseDelay = initialDelayMs * Math.pow(2, attempt - 1);
+      const baseDelay = initialDelayMs * 2 ** (attempt - 1);
       const jitter = jitterRatio > 0 ? Math.round(Math.random() * baseDelay * jitterRatio) : 0;
       const delay = baseDelay + jitter;
 

@@ -1,5 +1,18 @@
-import { describe, it, expect } from 'vitest';
-import { buildFlexBubble, buildCarouselMessage } from '../../src/services/flex-builder.js';
+import { describe, expect, it } from 'vitest';
+import { buildCarouselMessage, buildFlexBubble } from '../../src/services/flex-builder.js';
+
+interface FlexBubbleShape {
+  type: string;
+  header: { backgroundColor: string; contents: unknown[] };
+  body: { contents: unknown[] };
+  footer: { contents: unknown[] };
+}
+
+interface FlexMessageShape {
+  type: string;
+  altText: string;
+  contents: { type: string; contents?: unknown[] };
+}
 
 const sampleInput = {
   targetName: '東京(成田)',
@@ -15,25 +28,25 @@ const sampleInput = {
 
 describe('buildFlexBubble', () => {
   it('returns a bubble object with correct type', () => {
-    const bubble = buildFlexBubble(sampleInput) as any;
+    const bubble = buildFlexBubble(sampleInput) as FlexBubbleShape;
     expect(bubble.type).toBe('bubble');
   });
 
   it('contains header with target name', () => {
-    const bubble = buildFlexBubble(sampleInput) as any;
+    const bubble = buildFlexBubble(sampleInput) as FlexBubbleShape;
     const headerTexts = JSON.stringify(bubble.header);
     expect(headerTexts).toContain('東京(成田)');
   });
 
   it('contains formatted dates in header', () => {
-    const bubble = buildFlexBubble(sampleInput) as any;
+    const bubble = buildFlexBubble(sampleInput) as FlexBubbleShape;
     const headerTexts = JSON.stringify(bubble.header);
     expect(headerTexts).toContain('10/24');
     expect(headerTexts).toContain('11/01');
   });
 
   it('contains flight rows in body', () => {
-    const bubble = buildFlexBubble(sampleInput) as any;
+    const bubble = buildFlexBubble(sampleInput) as FlexBubbleShape;
     const bodyText = JSON.stringify(bubble.body);
     expect(bodyText).toContain('China Airlines');
     expect(bodyText).toContain('EVA Air');
@@ -42,7 +55,7 @@ describe('buildFlexBubble', () => {
   });
 
   it('contains booking button in footer', () => {
-    const bubble = buildFlexBubble(sampleInput) as any;
+    const bubble = buildFlexBubble(sampleInput) as FlexBubbleShape;
     const footerText = JSON.stringify(bubble.footer);
     expect(footerText).toContain('查看航班');
     expect(footerText).toContain(sampleInput.bookingLink);
@@ -53,7 +66,7 @@ describe('buildFlexBubble', () => {
       ...sampleInput,
       flights: [{ airline: 'Test', outboundTime: 'Unknown', price: 10000 }]
     };
-    const bubble = buildFlexBubble(input) as any;
+    const bubble = buildFlexBubble(input) as FlexBubbleShape;
     const bodyText = JSON.stringify(bubble.body);
     expect(bodyText).toContain('未知');
   });
@@ -65,7 +78,7 @@ describe('buildFlexBubble', () => {
       arrivalId: 'NRT',
       maxPrice: 13000,
       settingsUrl: 'https://dwyanelin.github.io/fly-together/'
-    }) as any;
+    }) as FlexBubbleShape;
 
     const fullText = JSON.stringify(bubble);
     expect(bubble.header.backgroundColor).toBe('#0ABAB5');
@@ -82,15 +95,55 @@ describe('buildFlexBubble', () => {
       ...sampleInput,
       outboundDate: '2027-02-06',
       returnDate: '2027-02-06'
-    }) as any;
+    }) as FlexBubbleShape;
     expect(JSON.stringify(bubble.header)).toContain('當天來回');
+  });
+
+  it('truncates displayed flight rows to 5 and shows overflow count notice', () => {
+    const sevenFlights = [
+      { airline: 'STARLUX', outboundTime: '2026-10-24 18:00', price: 12900 },
+      { airline: 'China Airlines', outboundTime: '2026-10-24 08:30', price: 10800 },
+      { airline: 'EVA Air', outboundTime: '2026-10-24 09:00', price: 11200 },
+      { airline: 'Japan Airlines', outboundTime: '2026-10-24 10:00', price: 11500 },
+      { airline: 'ANA', outboundTime: '2026-10-24 13:30', price: 11900 },
+      { airline: 'China Airlines', outboundTime: '2026-10-24 15:00', price: 12200 },
+      { airline: 'EVA Air', outboundTime: '2026-10-24 16:45', price: 12600 }
+    ];
+
+    const bubble = buildFlexBubble({
+      ...sampleInput,
+      maxPrice: 10800,
+      flights: sevenFlights
+    }) as FlexBubbleShape;
+
+    const fullText = JSON.stringify(bubble);
+    expect(fullText).toContain('達標通知');
+    expect(fullText).toContain('另有 2 個達標班次，點擊下方查看完整列表');
+    expect(fullText).toContain('$10,800');
+    expect(fullText).not.toContain('$12,600');
+    expect(fullText).not.toContain('$12,900');
+  });
+
+  it('handles empty flights array and invalid date range gracefully', () => {
+    const bubble = buildFlexBubble({
+      ...sampleInput,
+      outboundDate: '2026-11-05',
+      returnDate: '2026-11-01',
+      flights: []
+    }) as FlexBubbleShape;
+
+    const headerText = JSON.stringify(bubble.header);
+    const bodyText = JSON.stringify(bubble.body);
+    expect(headerText).toContain('11/05（出發）→ 11/01（回程）');
+    expect(headerText).not.toContain('天');
+    expect(bodyText).not.toContain('最低來回含稅');
   });
 });
 
 describe('buildCarouselMessage', () => {
   it('wraps single bubble without carousel', () => {
     const bubble = buildFlexBubble(sampleInput);
-    const msg = buildCarouselMessage([bubble]) as any;
+    const msg = buildCarouselMessage([bubble]) as FlexMessageShape;
     expect(msg.type).toBe('flex');
     expect(msg.contents.type).toBe('bubble');
   });
@@ -98,15 +151,15 @@ describe('buildCarouselMessage', () => {
   it('wraps multiple bubbles in a carousel', () => {
     const bubble1 = buildFlexBubble(sampleInput);
     const bubble2 = buildFlexBubble({ ...sampleInput, targetName: '福岡' });
-    const msg = buildCarouselMessage([bubble1, bubble2]) as any;
+    const msg = buildCarouselMessage([bubble1, bubble2]) as FlexMessageShape;
     expect(msg.type).toBe('flex');
     expect(msg.contents.type).toBe('carousel');
-    expect(msg.contents.contents.length).toBe(2);
+    expect(msg.contents.contents?.length).toBe(2);
   });
 
   it('includes altText', () => {
     const bubble = buildFlexBubble(sampleInput);
-    const msg = buildCarouselMessage([bubble]) as any;
+    const msg = buildCarouselMessage([bubble]) as FlexMessageShape;
     expect(msg.altText).toContain('達標機票');
   });
 });
