@@ -1,11 +1,12 @@
 import * as dotenv from 'dotenv';
+
 dotenv.config();
 
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import axios from 'axios';
-import { readFileSync } from 'fs';
-import { resolve, dirname } from 'path';
-import { fileURLToPath } from 'url';
-import { AirlineConfig, RawRoute, RouteConfig, RoutesPayload } from './types.js';
+import type { AirlineConfig, RawRoute, RouteConfig, RoutesPayload } from './types.js';
 import { airportName } from './utils/airports.js';
 import { formatErrorSummary, isRetryableHttpError, withRetry } from './utils/http.js';
 
